@@ -1,0 +1,222 @@
+name: Static Analysis and Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  static-analysis:
+    name: Static Analysis Pipeline & Pytest
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Set up Java 17 (for system tests)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install project dependencies and analyzers
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install black flake8 flake8-cognitive-complexity pyrefly vulture bandit types-requests
+
+      - name: Initialize factual report
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "# Фактический отчёт: Статический анализ и тестирование (CI)"
+            echo ""
+            echo "- **Репозиторий:** \`${GITHUB_REPOSITORY}\`"
+            echo "- **Ветка / Ref:** \`${GITHUB_REF}\`"
+            echo "- **Коммит:** \`${GITHUB_SHA}\`"
+            echo "- **Событие:** \`${GITHUB_EVENT_NAME}\`"
+            echo "- **Дата запуска (UTC):** $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo ""
+            echo "## Версии инструментов"
+            echo ""
+            echo '```text'
+            python --version
+            java -version 2>&1 | head -n 1
+            black --version
+            flake8 --version
+            pyrefly --version
+            vulture --version
+            bandit --version
+            pytest --version
+            echo '```'
+            echo ""
+          } > static-analysis-report.md
+
+      - name: "1. Black (code formatting)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 1. Black (\`black --check --diff src tests vulture_whitelist.py\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          black --check --diff src tests vulture_whitelist.py 2>&1 | tee -a static-analysis-report.md
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: "2. Flake8 (style and basic errors)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 2. Flake8 (\`flake8 --extend-ignore=CCR001 src\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          flake8 --extend-ignore=CCR001 src 2>&1 | tee /tmp/flake8.out
+          if [ -s /tmp/flake8.out ]; then
+            cat /tmp/flake8.out >> static-analysis-report.md
+          else
+            echo "No issues found." >> static-analysis-report.md
+          fi
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: "3. Flake8 Cognitive Complexity (CCR001 <= 7)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 3. Flake8 Cognitive Complexity (\`flake8 --select=CCR001 --max-cognitive-complexity=7 src\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          flake8 --select=CCR001 --max-cognitive-complexity=7 src 2>&1 | tee /tmp/ccr.out
+          if [ -s /tmp/ccr.out ]; then
+            cat /tmp/ccr.out >> static-analysis-report.md
+          else
+            echo "No functions exceed max cognitive complexity (7)." >> static-analysis-report.md
+          fi
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: "4. Pyrefly (static type checking)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 4. Pyrefly (\`pyrefly check\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          pyrefly check 2>&1 | tee -a static-analysis-report.md
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: "5. Vulture (dead code detection)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 5. Vulture (\`vulture src vulture_whitelist.py\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          vulture src vulture_whitelist.py 2>&1 | tee /tmp/vulture.out
+          if [ -s /tmp/vulture.out ]; then
+            cat /tmp/vulture.out >> static-analysis-report.md
+          else
+            echo "No unused code found." >> static-analysis-report.md
+          fi
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: "6. Bandit (security scanner)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 6. Bandit (\`bandit -r src\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          bandit -r src 2>&1 | tee -a static-analysis-report.md
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: "7. Pytest (unit, integration, and system tests)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## 7. Pytest (\`pytest -v\`)"
+            echo ""
+            echo '```text'
+          } >> static-analysis-report.md
+          pytest -v 2>&1 | tee -a static-analysis-report.md
+          {
+            echo '```'
+            echo ""
+            echo "**Результат:** PASS (код возврата: \`0\`)"
+            echo ""
+          } >> static-analysis-report.md
+
+      - name: Finalize and publish report summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Сводная таблица проверок"
+            echo ""
+            echo "| Шаг | Инструмент | Команда | Код возврата | Статус |"
+            echo "| --- | --- | --- | --- | --- |"
+            echo "| 1 | black | \`black --check --diff src tests vulture_whitelist.py\` | \`0\` | PASS |"
+            echo "| 2 | flake8 | \`flake8 --extend-ignore=CCR001 src\` | \`0\` | PASS |"
+            echo "| 3 | flake8-cognitive-complexity | \`flake8 --select=CCR001 --max-cognitive-complexity=7 src\` | \`0\` | PASS |"
+            echo "| 4 | pyrefly | \`pyrefly check\` | \`0\` | PASS |"
+            echo "| 5 | vulture | \`vulture src vulture_whitelist.py\` | \`0\` | PASS |"
+            echo "| 6 | bandit | \`bandit -r src\` | \`0\` | PASS |"
+            echo "| 7 | pytest | \`pytest -v\` | \`0\` | PASS |"
+          } >> static-analysis-report.md
+          cat static-analysis-report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload factual report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: static-analysis-report
+          path: static-analysis-report.md
+          if-no-files-found: error
